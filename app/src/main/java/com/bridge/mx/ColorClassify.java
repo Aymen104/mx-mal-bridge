@@ -18,7 +18,7 @@ package com.bridge.mx;
  *
  * <p>The grey "finished" ink is the important one: MX shows a finished row with
  * NO text of its own (it hides both the NEW badge and the "Played" line), so
- * the colour is the only signal that credits episode N instead of N-1.
+ * the colour is the only signal that proves the episode was watched to the end.
  *
  * <p>History: the earlier calibration was taken on MX 3.3.0, whose palette was
  * tinted and whose neutral grey was treated as "no tag". The 3.3.1 update

@@ -70,8 +70,8 @@ public class WatchedTest {
     @Test
     public void recordedPercentIsWatchEvidenceAndSurvives() {
         // 2026-11-13: this is the evidence the weekly retention purge used to
-        // destroy. Without it MX's own list ("last played" = in progress, N-1)
-        // understated an episode the user finished, and MAL stayed at 6 for
+        // destroy. Without it MX's own list ("last played" = in progress) used
+        // to understate an episode the user finished, and MAL stayed at 6 for
         // "Tensei shitara Ken deshita II" while ep7 was watched to 100%.
         String s = "Tensei shitara Ken deshita II";
         Watched.record(s, 7, 100);

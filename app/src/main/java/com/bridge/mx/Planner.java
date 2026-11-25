@@ -13,10 +13,17 @@ import java.util.Map;
  *
  * <pre>
  *   finished (gray tag) -> episode watched to end (95%+ playback)  -> N watched
- *   watching (last played) -> episode reached, in progress         -> N-1 watched
+ *   watching (last played) -> episode reached, any play evidence   -> N watched
  *   present (downloaded) -> file exists, NO play evidence          -> 0 watched
  *   new (NEW badge)       -> never opened                          -> 0 watched
  * </pre>
+ *
+ * <p><b>v1.5.30 — the episode NUMBER is the progress.</b> A reached episode
+ * counts as itself, not as the episode before it. That is what lets the bridge
+ * follow up exactly when earlier episodes were never tracked: if only episode 9
+ * is still visible in MX, the user is at 9 — never "previous + 1". A number
+ * outside the matched series' logical bounds (1..MAL total, or any number on a
+ * single-episode entry) is not progress at all and is discarded.
  *
  * <p>Only genuine play evidence advances progress. Merely having a downloaded
  * file ("present") is NOT watch evidence: a batch the user has not started is
@@ -39,17 +46,23 @@ import java.util.Map;
  * <p>The relation, resolved strongest-evidence-first: a grey "finished" tag or
  * a ledger percent &ge; {@link PlaybackTracker#FINISH_PCT} makes the episode
  * itself watched (N); a last-played date or any ledger percent &gt; 0 makes it
- * "reached" (N-1); a file only on disk is "present" (0 — downloaded is not
+ * "reached" (N); a file only on disk is "present" (0 — downloaded is not
  * watched); a NEW badge with no play evidence is nothing (0). The list answers
  * "was it touched?" when the sampler was silent, and the sampler answers "how
  * far?" when the list is blank — neither alone is complete.
  *
- * <p>The series progress is the MAXIMUM over its unique episodes: reaching
- * episode N (watching) means the user watched through N-1, so ep N contributes
- * N-1; a finished episode N contributes N; a merely downloaded (present) or
+ * <p><b>v1.5.30 — the episode NUMBER is the progress.</b> The series progress is
+ * the MAXIMUM over its unique episodes: a reached episode N contributes N,
+ * exactly like a finished episode N; a merely downloaded (present) or
  * never-opened (new) episode contributes 0. No "highest episode = all previous
  * watched" assumption; a lower finished episode never inflates a higher
- * downloaded-but-unplayed one.
+ * downloaded-but-unplayed one. A missing earlier episode never blocks a real
+ * later one: if only EP 9 is visible and MAL says 3, the plan is 9 — not 4.
+ *
+ * <p>Episode numbers are bounded: 1..MAL total when the matched entry has one,
+ * never above that total; and a file with an explicit season marker is rejected
+ * when that season disagrees with the matched MAL entry. A number outside those
+ * logical boundaries is a title artefact, not progress, and contributes nothing.
  *
  * <p>A series is "completed" ONLY when the FINAL episode (MAL total when
  * known) carries the "finished" tag. A downloaded final episode without the
@@ -152,7 +165,7 @@ public class Planner {
 
             // Live playback evidence from the Watched ledger: an episode watched
             // in MX counts even when its file is not (or no longer) in the list.
-            // >=95% -> the episode itself; partial -> the episodes before it.
+            // v1.5.30: any sampled playback -> the episode itself.
             LinkedHashMap<String, Boolean> seriesTitles = new LinkedHashMap<>();
             for (Store.Row r : g) {
                 if (!r.parsedTitle.isEmpty()) seriesTitles.put(Watched.norm(r.parsedTitle), true);
@@ -161,9 +174,9 @@ public class Planner {
                 for (Map.Entry<Integer, Integer> en : Watched.episodes(st).entrySet()) {
                     int e = en.getKey();
                     if (e <= 0) continue;
+                    if (malTotal > 0 && e > malTotal) continue; // outside series bounds
                     if (e > groupMaxEp) groupMaxEp = e;
-                    int contrib = PlaybackTracker.isFinished(en.getValue())
-                            ? e : Math.max(e - 1, 0);
+                    int contrib = e; // reached IS the episode number (v1.5.30)
                     if (contrib > series) series = contrib;
                     reachedAny = true;
                     if (rep == null) rep = g.get(0);
@@ -195,7 +208,7 @@ public class Planner {
             int finalEp = malTotal > 0 ? malTotal : groupMaxEp;
             if (finalEp > 0) {
                 for (Store.Row r : g) {
-                    if (r.ep == finalEp
+                    if (r.ep == finalEp && effectiveEpisode(r, malTotal) > 0
                             && "finished".equals(fuseState(r.state, r.playedAt, r.watchedPct))) {
                         finalFinished = true;
                         break;
@@ -285,16 +298,6 @@ public class Planner {
     }
 
     /**
-     * Per-episode watched contribution:
-     * finished -> the episode itself; watching -> the episode BEFORE it
-     * (reached but not finished); present/new/unknown/none -> nothing.
-     *
-     * <p>"present" (a file on disk that MX never showed played) is NOT watch
-     * evidence: downloading an episode is not watching it. A batch download the
-     * user has not started must never be credited as reached (2026-10-14 — an
-     * unwatched ONA batch was written as "watching 11" under the old ep-1 rule).
-     */
-    /**
      * The episode index to trust for progress. Returns 0 (no episode) when the
      * source file cannot plausibly be a numbered episode:
      * <ul>
@@ -302,16 +305,25 @@ public class Planner {
      *   <li>the matched entry is a single-episode title (a movie/special has no
      *       episode numbering), or</li>
      *   <li>the file is feature-length (&ge; 40 min) — an episode number is then
-     *       almost certainly a digit inside the title, not an episode index.</li>
+     *       almost certainly a digit inside the title, not an episode index,</li>
+     *   <li>the number exceeds the matched MAL entry's episode total, or</li>
+     *   <li>the file has an explicit season marker that disagrees with the matched
+     *       MAL entry (an S1 file cannot credit an S2 entry, or vice versa).</li>
      * </ul>
      * Duration is the tell: a real TV episode is ~24 min, the "Youjo Shenki 2"
      * short-form ONA is ~2 min, and a movie is 40 min+. A short file is still a
      * normal episode; only feature-length files are treated as unnumbered.
+     * When MAL has not published a total, the parser's own ceiling applies.
      */
     private static int effectiveEpisode(Store.Row r, int malTotal) {
         if (r.ep <= 0) return 0;
         if (malTotal == 1) return 0;
         if (isFeatureLength(r.duration)) return 0;
+        if (malTotal > 0 && r.ep > malTotal) return 0;
+        EpisodeParser.Parsed p = EpisodeParser.parse(r.title);
+        if (p.season > 0 && Matcher.seasonMismatch(r.parsedTitle, r.matchTitle, p.season)) {
+            return 0;
+        }
         return r.ep;
     }
 
@@ -334,10 +346,18 @@ public class Planner {
         }
     }
 
-    /** Package-private so the scoring rule is unit-testable on the plain JVM. */
+    /**
+     * Per-episode watched contribution (package-private so the rule is unit-testable
+     * on the plain JVM): a finished or reached episode contributes its own number;
+     * present/new/unknown/none contributes nothing. Bounds are applied before this
+     * method by {@link #effectiveEpisode(Store.Row, int)}.
+     *
+     * <p>"present" (a file on disk that MX never showed played) is NOT watch
+     * evidence: downloading an episode is not watching it.
+     */
     static int episodeValue(String state, int ep) {
         if ("finished".equals(state)) return ep;
-        if ("watching".equals(state)) return ep - 1;
+        if ("watching".equals(state)) return ep;
         return 0;
     }
 

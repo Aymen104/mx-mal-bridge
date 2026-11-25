@@ -13,7 +13,7 @@ import org.junit.Test;
  * watched ledger).
  *
  * <p>Grey is now <em>finished</em> — MX hides all text for a finished row, so
- * the ink colour is the only signal that credits episode N instead of N-1.
+ * the ink colour is the signal that marks the episode as watched to the end.
  */
 public class ColorClassifyTest {
 

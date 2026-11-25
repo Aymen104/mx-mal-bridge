@@ -133,7 +133,7 @@ public class ProgressTest {
         assertEquals("watching", only().state);
 
         Planner.rebuild();
-        assertEquals(1, only().planEps); // reached ep 2 -> 1 watched
+        assertEquals(2, only().planEps); // reached ep 2 -> ep 2 watched (v1.5.30)
         assertEquals("watching", only().planStatus);
     }
 

@@ -47,7 +47,7 @@ public class ObserverRelationTest {
 
     @Test
     public void playedDateAloneMakesAnEpisodeReached() {
-        assertEquals(4, value("unknown", "Played 1 day ago", -1, 5));
+        assertEquals(5, value("unknown", "Played 1 day ago", -1, 5));
     }
 
     @Test
@@ -59,7 +59,7 @@ public class ObserverRelationTest {
 
     @Test
     public void partialLedgerIsReached() {
-        assertEquals(4, value("unknown", "", 50, 5));
+        assertEquals(5, value("unknown", "", 50, 5));
     }
 
     @Test
@@ -81,8 +81,9 @@ public class ObserverRelationTest {
 
     @Test
     public void aPlayedDateDoesNotImplyFinished() {
-        // The date proves it was opened, never that it was watched to the end.
-        assertEquals(4, value("present", "Played 2 days ago", -1, 5));
+        // The date proves it was reached (its own number), never that it was
+        // watched to the end. Planner.episodeValue still returns the ep number.
+        assertEquals(5, value("present", "Played 2 days ago", -1, 5));
     }
 
     @Test
@@ -133,7 +134,7 @@ public class ObserverRelationTest {
     public void playedDateRescuesARowWhoseListStateWasHidden() {
         insert("d-tank", "الحلقة 2 Tank Chair.mp4", "unknown", "Played 1 day ago", 63751, 0);
         Planner.rebuild();
-        assertEquals(1, planEps(63751));          // reached ep 2 -> 1 watched
+        assertEquals(2, planEps(63751));          // reached ep 2 -> ep 2 watched
         assertEquals("watching", planStatus(63751));
     }
 
@@ -153,7 +154,7 @@ public class ObserverRelationTest {
         // MX re-reads the row with no "last played" text this time.
         insert("d-tank", "الحلقة 2 Tank Chair.mp4", "unknown", "", 63751, 0);
         Planner.rebuild();
-        assertEquals(1, planEps(63751));
+        assertEquals(2, planEps(63751));
         assertTrue(Store.all().get(0).playedAt.contains("Played"));
     }
 }

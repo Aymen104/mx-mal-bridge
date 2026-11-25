@@ -529,8 +529,8 @@ public class MxService extends AccessibilityService {
         if (any) {
             Store.save();
             Store.notifyChanged();
-            // A state flip changes episode N vs N-1 right now; do not wait for
-            // the slow pipeline tick to recompute the plan.
+            // A state flip changes the trusted episode number right now; do not
+            // wait for the slow pipeline tick to recompute the plan.
             Planner.rebuild();
             updateNotification(null);
             Log.i(TAG, "classify: verdicts updated");
@@ -771,8 +771,8 @@ public class MxService extends AccessibilityService {
     /** Reflect an observed percent onto the store rows of that series/episode. */
     private void applyProgress(String series, int ep, int pct) {
         if (Progress.apply(series, ep, pct)) {
-            // A watch can move episode N vs N-1 right now; re-plan immediately
-            // instead of waiting for the ~24 min tick.
+            // A watch can move the trusted episode number right now; re-plan
+            // immediately instead of waiting for the ~24 min tick.
             Planner.rebuild();
             Store.save();
             Store.notifyChanged();

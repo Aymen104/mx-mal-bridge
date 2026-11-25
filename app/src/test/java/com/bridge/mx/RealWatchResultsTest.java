@@ -20,14 +20,10 @@ import org.junit.Test;
  *       these rows (the tracker service was off during the watches).</li>
  * </ul>
  *
- * <p>So each of the "watching"/"present" rows below is credited N-1 (or 0 for
- * episode 1), and the same rows with state "finished" are credited N — which is
- * exactly the switch the reliable tracker is meant to flip.
- *
- * <p><b>Update 2026-10-14:</b> a row whose only signal is "present" is no longer
- * credited at all. Downloading is not watching: the seven episodes really were
- * watched (the user reported them), so they surface as "watching" (or with a
- * ledger percent); a merely downloaded copy must never fabricate progress.
+ * <p><b>v1.5.30:</b> each "watching" row below now credits the episode the user
+ * actually watched (N), the same as a "finished" row. A row whose only signal is
+ * "present" is still credited with nothing: downloading is not watching, so a
+ * merely downloaded copy must never fabricate progress.
  */
 public class RealWatchResultsTest {
 
@@ -85,21 +81,20 @@ public class RealWatchResultsTest {
     }
 
     /**
-     * With the states actually observed, the planner credits one episode less
-     * than what was watched. (This is the current, documented rule: a started or
-     * merely-downloaded episode means "reached N", i.e. N-1 watched.)
+     * With the states actually observed, the planner now credits exactly what
+     * was watched: a started episode means "reached N", i.e. N watched (v1.5.30).
      */
     @Test
-    public void observedStatesCreditOneLessThanWasWatched() {
+    public void observedStatesCreditExactlyWhatWasWatched() {
         insertTheSeven("watching");
         Planner.rebuild();
-        assertEquals(1, planEps(61323));   // Ao no Hako S2   watched 2
-        assertEquals(1, planEps(63753));   // Kanata kara      watched 2
-        assertEquals(1, planEps(62590));   // Hotel Inhumans   watched 2
-        assertEquals(1, planEps(63751));   // Tank Chair       watched 2
-        assertEquals(1, planEps(62907));   // Ojisan           watched 2
-        assertEquals(0, planEps(64503));   // Yozakura Part 2  watched 1
-        assertEquals(1, planEps(62753));   // Yowaki           watched 2
+        assertEquals(2, planEps(61323));   // Ao no Hako S2   watched 2
+        assertEquals(2, planEps(63753));   // Kanata kara      watched 2
+        assertEquals(2, planEps(62590));   // Hotel Inhumans   watched 2
+        assertEquals(2, planEps(63751));   // Tank Chair       watched 2
+        assertEquals(2, planEps(62907));   // Ojisan           watched 2
+        assertEquals(1, planEps(64503));   // Yozakura Part 2  watched 1
+        assertEquals(2, planEps(62753));   // Yowaki           watched 2
     }
 
     @Test
@@ -115,9 +110,9 @@ public class RealWatchResultsTest {
         }
     }
 
-    /** The gap in one line: every one of the seven came out exactly N-1. */
+    /** The gap in one line: every one of the seven now comes out exact. */
     @Test
-    public void everyRealWatchIsOffByExactlyOne() {
+    public void everyRealWatchIsExact() {
         insertTheSeven("watching");
         Planner.rebuild();
         int[] appWatched = {
@@ -126,7 +121,7 @@ public class RealWatchResultsTest {
         };
         int[] userWatched = {2, 2, 2, 2, 2, 1, 2};
         for (int i = 0; i < userWatched.length; i++) {
-            assertEquals("row " + i, userWatched[i] - 1, appWatched[i]);
+            assertEquals("row " + i, userWatched[i], appWatched[i]);
         }
     }
 

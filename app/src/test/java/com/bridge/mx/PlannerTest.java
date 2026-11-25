@@ -10,9 +10,10 @@ import org.junit.Test;
 /**
  * (state, episode, MAL episode count) -> planned my_list_status write.
  * Watched count comes only from MX Player: a "finished" episode was watched to
- * the end (counts as ep), a "watching" episode is the one currently on screen
- * (counts as ep - 1). Files merely present on disk are NOT watched, and a
- * series only completes when MX shows it watched through the last episode.
+ * the end and a "watching" episode was reached — both count as their own ep
+ * number (v1.5.30). Files merely present on disk are NOT watched, and a series
+ * only completes when MX shows it watched through the last episode. Episode
+ * numbers outside the matched series/season are discarded, not counted.
  * Rows of one anime aggregate to a single write.
  */
 public class PlannerTest {
@@ -112,13 +113,13 @@ public class PlannerTest {
     }
 
     @Test
-    public void lastPlayedEpisodeIsNotYetFinished() {
-        // MX labels ep 05 "last played": the user reached it but has not finished
-        // it, so the episode before (4) is the last one actually watched.
+    public void lastPlayedEpisodeCreditsItsOwnNumber() {
+        // MX labels ep 05 "last played": v1.5.30 treats the reached episode as
+        // the progress itself (it is NOT auto-marked finished, though).
         Store.Row r = row("t-watch", "Show Two EP 05", "watching", 12);
         Planner.rebuild();
         assertEquals("watching", r.planStatus);
-        assertEquals(4, r.planEps);
+        assertEquals(5, r.planEps);
     }
 
     @Test
@@ -253,7 +254,7 @@ public class PlannerTest {
         assertEquals(1, planned);
         assertEquals(e3, carrier);              // highest reached episode carries the plan
         assertEquals("watching", carrier.planStatus);
-        assertEquals(2, carrier.planEps);       // reached episode 3, not finished -> 2 watched
+        assertEquals(3, carrier.planEps);       // reached episode 3 -> ep 3 watched
         assertEquals("", e4.planStatus);        // NEW must not clobber with plan_to_watch
     }
 
@@ -327,7 +328,7 @@ public class PlannerTest {
         // The final episode is on disk but carries no "finished" tag: there is
         // no watch evidence at all, so the series is neither completed nor even
         // started — it is only planned (2026-10-14).
-        Store.Row e9 = row("lib-cap", "Capped Show EP 09", "present", 6);
+        Store.Row e9 = row("lib-cap", "Capped Show EP 09", "present", 9);
         e9.matchId = 9101;
         Planner.rebuild();
         assertEquals("plan_to_watch", e9.planStatus);
@@ -350,15 +351,15 @@ public class PlannerTest {
     @Test
     public void presentFinalEpisodeDoesNotAdvancePastLastWatched() {
         // All 12 files present, highest is the last one, but none carries the
-        // "finished" tag and only ep 5 was actually started -> progress is ep 5
-        // (watching 4). The downloaded ep 12 does not inflate it (2026-10-14).
+        // "finished" tag and only ep 5 was actually reached -> progress is ep 5.
+        // The downloaded ep 12 does not inflate it (2026-10-14).
         Store.Row lib = row("lib-mid", "Mid Show EP 12", "present", 12);
         Store.Row play = row("mx-mid", "Mid Show EP 05", "watching", 12);
         lib.matchId = 9201;
         play.matchId = 9201;
         Planner.rebuild();
         assertEquals("watching", play.planStatus);
-        assertEquals(4, play.planEps);
+        assertEquals(5, play.planEps);
         assertEquals("", lib.planStatus); // the downloaded ep 12 is not the carrier
     }
 
@@ -374,13 +375,13 @@ public class PlannerTest {
     }
 
     @Test
-    public void firstEpisodeWatchingIsZeroWatched() {
-        // A single episode 01 file that was merely opened (watching) means
-        // NOTHING has been watched yet: N-1 = 0. Must stay "watching, 0".
+    public void firstEpisodeWatchingCreditsEpisodeOne() {
+        // A single episode 01 file that was reached (watching) now credits ep 1
+        // (v1.5.30). It is still "watching", not "completed".
         Store.Row w = row("zero-w", "Zero Show EP 01", "watching", 12);
         Planner.rebuild();
         assertEquals("watching", w.planStatus);
-        assertEquals(0, w.planEps);
+        assertEquals(1, w.planEps);
     }
 
     @Test
@@ -430,18 +431,19 @@ public class PlannerTest {
 
     @Test
     public void malAheadIsKeptNotLowered() {
-        // Hotaru no Yomeiri (63293): MX shows ep 01 reached -> the raw plan is
-        // "watching, 0" (reached ep1). But the user's MAL already records 1
-        // watched, so the plan must READ MAL's 1 (kept), never walk back to 0.
+        // The user's MAL already records 3 watched while MX only shows ep 1
+        // reached (raw plan 1). The plan must READ MAL's 3 (kept), never walk
+        // back to 1 — even with the v1.5.30 reached=N rule.
         Store.Row r = row("hotaru-1", "Hotaru no Yomeiri EP 01", "watching", 12);
         r.matchId = 63293;
         java.util.Map<Integer, String> cur = new java.util.HashMap<>();
-        cur.put(63293, "watching|1");
+        cur.put(63293, "watching|3");
         Store.setMalCur(cur);
         Planner.rebuild();
         assertEquals("watching", r.planStatus);
-        assertEquals(1, r.planEps);
+        assertEquals(3, r.planEps);
         assertTrue(r.planText.contains("kept"));
+        assertTrue(r.hold);
     }
 
     @Test
@@ -474,5 +476,61 @@ public class PlannerTest {
         Planner.rebuild();
         assertEquals(42, r.matchId);
         assertEquals(50, r.numEp);
+    }
+
+    // --------------------------------- v1.5.30 exact episode / boundary rules
+
+    @Test
+    public void laterEpisodeIsTrackedExactlyWhenEarlierOnesWereNeverSeen() {
+        // Only EP 9 is still visible; MAL says 3. The plan follows the number
+        // the user actually reached — no +1 from MAL, no need for EP 1..8 rows.
+        Store.Row r = row("gap-9", "Gap Show EP 09", "watching", 12);
+        r.matchId = 9409;
+        java.util.Map<Integer, String> mal = new java.util.HashMap<>();
+        mal.put(r.matchId, "watching|3");
+        Store.setMalCur(mal);
+        Planner.rebuild();
+        assertEquals("watching", r.planStatus);
+        assertEquals(9, r.planEps);
+        assertFalse("ahead of MAL -> a real push, not a hold", r.hold);
+    }
+
+    @Test
+    public void episodeAboveMalTotalIsNotProgress() {
+        // A 12-episode entry cannot contain episode 44. Without the bound this
+        // stray number became the group's "latest" and was written to MAL.
+        Store.Row r = row("range-44", "Range Show EP 44", "finished", 12);
+        Planner.rebuild();
+        assertEquals("", r.planStatus);
+        assertEquals(-1, r.planEps);
+    }
+
+    @Test
+    public void episodeAboveTotalCannotCompleteTheSeries() {
+        // A single row numbered 44 on a 12-episode series used to satisfy the
+        // "final episode finished" check and mark the whole series completed.
+        Store.Row r = row("range-44-final", "Range Final Show EP 44", "finished", 12);
+        Planner.rebuild();
+        assertTrue(!("completed".equals(r.planStatus)));
+    }
+
+    @Test
+    public void explicitSeasonDisagreementRejectsEpisode() {
+        // An S1 file must never credit an S2 MAL entry, even if the number fits.
+        Store.Row r = row("season-bad", "Season Show S1 EP 09", "finished", 12);
+        r.matchTitle = "Season Show 2nd Season";
+        Planner.rebuild();
+        assertEquals("", r.planStatus);
+        assertEquals(-1, r.planEps);
+    }
+
+    @Test
+    public void matchingSeasonEpisodeIsTracked() {
+        // The boundary must not over-reject: S2 file -> S2 entry is valid.
+        Store.Row r = row("season-good", "Season Show S2 EP 09", "finished", 12);
+        r.matchTitle = "Season Show 2nd Season";
+        Planner.rebuild();
+        assertEquals("watching", r.planStatus);
+        assertEquals(9, r.planEps);
     }
 }
