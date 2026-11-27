@@ -37,6 +37,7 @@ public class PlannerTest {
     @Before
     public void reset() {
         Store.clear();
+        Watched.clear();
         Store.setMalCur(null); // clear the persisted MAL snapshot between tests
     }
 
@@ -182,6 +183,42 @@ public class PlannerTest {
         Planner.rebuild();
         assertEquals("completed", r.planStatus);
         assertEquals(1, r.planEps);
+    }
+
+    @Test
+    public void movieWatchedOverFinishingPercentCompletes() {
+        // A single-episode entry whose playback passed FINISH_PCT is watched:
+        // "present" only means the file has not been classified from the list.
+        Store.Row r = row("movie-progress", "Galaxy Beach", "present", 1);
+        r.watchedPct = PlaybackTracker.FINISH_PCT;
+        Planner.rebuild();
+        assertEquals("completed", r.planStatus);
+        assertEquals(1, r.planEps);
+        assertTrue(r.planText.contains("1/1"));
+    }
+
+    @Test
+    public void movieProgressInLedgerCompletesEvenWhenNamesDiffer() {
+        // The MAL name is not necessarily the MX/file name. Progress evidence is
+        // keyed by the parsed MX title, so the ledger lookup must use that too.
+        // "44:" here is part of the movie title, not an episode number.
+        Store.Row r = row("movie-name-caveat",
+                "Shibou Yuugi de Meshi wo Kuu. 44: Cloudy Beach", "present", 1);
+        r.matchTitle = "Shibou Yuugi de Meshi wo Kuu";
+        Watched.record(r.parsedTitle, r.ep, 100);
+        Planner.rebuild();
+        assertEquals("completed", r.planStatus);
+        assertEquals(1, r.planEps);
+    }
+
+    @Test
+    public void movieBelowFinishingPercentDoesNotComplete() {
+        // Reaching 94% of a movie is not watching it to the end.
+        Store.Row r = row("movie-progress-low", "Galaxy Beach Low", "present", 1);
+        r.watchedPct = PlaybackTracker.FINISH_PCT - 1;
+        Planner.rebuild();
+        assertEquals("", r.planStatus);
+        assertEquals(-1, r.planEps);
     }
 
     @Test

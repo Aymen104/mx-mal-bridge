@@ -185,12 +185,19 @@ public class Planner {
             }
 
             if (rep == null) {
-                // No numbered episode at all: an unnumbered "finished" file on a
-                // single-episode MAL entry is a fully watched movie.
+                // No usable numbered episode at all: this group is a single-entry
+                // MAL title (a movie/special) or a feature-length file. A movie
+                // completes when it was watched to the end, however its filename
+                // spells the name: the episode number in
+                // "Shibou Yuugi de Meshi wo Kuu. 44: Cloudy Beach" is TITLE text,
+                // not an episode index, and the sampler legitimately records the
+                // progress under that number (2026-11-27, v1.5.31). So scan the
+                // whole ledger of this title, not just ep 0/1.
                 if (malTotal == 1) {
                     Store.Row movie = null;
                     for (Store.Row r : g) {
-                        if (effectiveEpisode(r, malTotal) <= 0 && "finished".equals(r.state)) {
+                        if (effectiveEpisode(r, malTotal) > 0) continue;
+                        if (movieFinished(r)) {
                             movie = r;
                             break;
                         }
@@ -198,7 +205,7 @@ public class Planner {
                     if (movie != null) {
                         movie.planStatus = "completed";
                         movie.planEps = 1;
-                        movie.planText = "\u2192 completed, 1/1 (movie finished in MX)";
+                        movie.planText = "\u2192 completed, 1/1 (movie watched to end)";
                     }
                 }
                 continue;
@@ -344,6 +351,26 @@ public class Planner {
         } catch (Exception e) {
             return -1;
         }
+    }
+
+    /**
+     * Was this single-episode/movie row watched to the end?
+     *
+     * <p>The watched ledger is keyed by the title as MX/file parsing spells it,
+     * which may differ from the MAL entry title. Never join that evidence to the
+     * MAL name: use the row's parsed title (falling back to its observed title)
+     * so "Shibou Yuugi de Meshi wo Kuu. 44: Cloudy Beach" is recognised even when
+     * matched to a differently spelled MAL entry.
+     */
+    private static boolean movieFinished(Store.Row r) {
+        if (r == null) return false;
+        if ("finished".equals(fuseState(r.state, r.playedAt, r.watchedPct))) return true;
+        String ledgerTitle = !r.parsedTitle.isEmpty() ? r.parsedTitle : r.title;
+        if (ledgerTitle.isEmpty()) return false;
+        for (int pct : Watched.episodes(ledgerTitle).values()) {
+            if (PlaybackTracker.isFinished(pct)) return true;
+        }
+        return false;
     }
 
     /**
