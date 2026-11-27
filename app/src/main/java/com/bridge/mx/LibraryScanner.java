@@ -23,11 +23,12 @@ import java.util.regex.Pattern;
  * without MX Player being open and without root, which is what the ~24 minute
  * background tick needs.
  *
- * Only files whose name carries an explicit episode marker are taken
- * (Arabic "الحلقة N", "EP N", "Episode N", "SxxExx", or the release style
- * "Show - 03"). Music videos, openings, clips, Quran recitations and other
- * noise in the Download folder are ignored so they can never be matched to an
- * anime and pushed to MAL.
+ * Files whose name carries an explicit episode marker are taken (Arabic
+ * "الحلقة N", "EP N", "Episode N", "SxxExx", or the release style
+ * "Show - 03"). A file with no explicit marker is admitted only as a watched
+ * movie candidate: its own finished ledger entry must exist. Music videos,
+ * openings, clips, Quran recitations and other noise are ignored so they can
+ * never be matched to an anime and pushed to MAL.
  *
  * The scan is scoped to built-in ("primary") storage: the removable SD card is
  * ignored on purpose.
@@ -69,9 +70,39 @@ public class LibraryScanner {
 
     private static final Pattern NON_KEY = Pattern.compile("[^a-z0-9\u0600-\u06FF]+");
 
+    /**
+     * Minimum parsed-title length for a watched file with no explicit episode
+     * marker. A real movie title is long; short generic stems are too weak to
+     * admit on playback evidence alone.
+     */
+    private static final int MOVIE_TITLE_MIN = 12;
+
     /** True when a filename carries an explicit episode marker (see {@link #HAS_EP}). */
     static boolean hasEpisodeMarker(String name) {
         return name != null && HAS_EP.matcher(name).find();
+    }
+
+    /**
+     * True when a Download-root file may become a library row.
+     *
+     * <p>An explicit episode marker always admits the file. A file with no
+     * explicit marker is admitted only as a WATCHED MOVIE candidate: its own
+     * watched-ledger entry must be finished. That is what admits
+     * {@code [Erai-raws]_Shibou_Yuugi_de_Meshi_wo_Kuu_-_44-Cloudy_Beach_[...].mkv},
+     * where "44" is title text rather than an episode slot, without opening the
+     * gate to unwatched numbered noise.
+     */
+    static boolean admits(String name) {
+        if (name == null || name.isEmpty()) return false;
+        if (hasEpisodeMarker(name)) return true;
+        EpisodeParser.Parsed p = EpisodeParser.parse(name);
+        if (p.ep < 1 || p.title == null || p.title.trim().isEmpty()) return false;
+        // Optional episode-slot admission is only for unnumbered MOVIE files whose
+        // title is substantial. A short generic stem ("master 14") can be a non-episode
+        // clip; admitting it only because it was once played at 100% is how
+        // "master 14.mp4" got matched to a 51-episode series.
+        if (p.title.trim().length() < MOVIE_TITLE_MIN) return false;
+        return PlaybackTracker.isFinished(Watched.percent(p.title, p.ep));
     }
 
     /**
@@ -192,16 +223,23 @@ public class LibraryScanner {
             while (c.moveToNext()) {
                 if (!inDownload(c, pathCol)) continue;
                 String name = c.getString(nameCol);
-                if (!hasEpisodeMarker(name)) continue;
+                if (!admits(name)) continue;
+                // A file admitted without an explicit episode marker is a watched
+                // MOVIE candidate: keep the parse number out of the row's episode
+                // so a title number ("... 44: Cloudy Beach") cannot make the
+                // matcher reject the single-episode entry. The ledger keeps the
+                // original watch proof, keyed by title+parsed number.
+                boolean movieCandidate = !hasEpisodeMarker(name);
                 EpisodeParser.Parsed p = EpisodeParser.parse(name);
                 if (p.ep < 1 || p.title == null) continue;
                 String title = p.title.trim();
                 if (title.length() < 3) continue;
                 String nk = norm(title);
                 if (nk.length() < 3) continue;
+                int rowEp = movieCandidate ? 0 : p.ep;
                 Integer cur = bestEp.get(nk);
-                if (cur == null || p.ep > cur) {
-                    bestEp.put(nk, p.ep);
+                if (cur == null || rowEp > cur) {
+                    bestEp.put(nk, rowEp);
                     bestName.put(nk, name);
                 }
                 // Every passing file is allowed, not just the highest of each

@@ -67,6 +67,42 @@ public class LibraryScannerTest {
         assertFalse(LibraryScanner.hasEpisodeMarker(null));
     }
 
+    @Test
+    public void watchedMovieWithoutEpisodeMarkerIsAdmitted() {
+        // The exact on-device filename that failed to complete:
+        // "44" is title text, not an episode slot, but the watched ledger proves
+        // the movie was watched, so it must enter the library as an unnumbered row.
+        String name = "[Erai-raws]_Shibou_Yuugi_de_Meshi_wo_Kuu_-_44-Cloudy_Beach_"
+                + "[1080p_NF_WEBRip_HEVC_AAC][MultiSub][8FE48A70].mkv";
+        assertFalse("no explicit episode slot", LibraryScanner.hasEpisodeMarker(name));
+        EpisodeParser.Parsed p = EpisodeParser.parse(name);
+        Watched.clear();
+        Watched.record(p.title, p.ep, PlaybackTracker.FINISH_PCT);
+        assertTrue(LibraryScanner.admits(name));
+    }
+
+    @Test
+    public void unwatchedMovieWithoutEpisodeMarkerIsRejected() {
+        // Without watch evidence the same numbered-title file must stay out: it
+        // is indistinguishable from numbered noise until the ledger proves it.
+        String name = "[Erai-raws]_Unwatched_Yuugi_de_Meshi_wo_Kuu_-_44-Cloudy_Beach_"
+                + "[1080p_NF_WEBRip_HEVC_AAC][MultiSub][8FE48A70].mkv";
+        Watched.clear();
+        assertFalse(LibraryScanner.admits(name));
+    }
+
+    @Test
+    public void watchedShortTitleWithoutEpisodeMarkerIsRejected() {
+        // Regression: "master 14.mp4" was once played to 100%, but "master" is a
+        // short generic stem and the file has no episode slot. Playback evidence
+        // alone must not admit it and match it to a long series.
+        String name = "master 14.mp4";
+        EpisodeParser.Parsed p = EpisodeParser.parse(name);
+        Watched.clear();
+        Watched.record(p.title, p.ep, PlaybackTracker.FINISH_PCT);
+        assertFalse(LibraryScanner.admits(name));
+    }
+
     // ---------------------------------------------------------- folder scope
     //
     // Root-only (2026-10-14): only files sitting DIRECTLY in a Download folder

@@ -570,4 +570,16 @@ public class PlannerTest {
         assertEquals("watching", r.planStatus);
         assertEquals(9, r.planEps);
     }
+
+    @Test
+    public void titleNumberIsNotSeriesProgress() {
+        // Regression: "master 14.mp4" was watched, but it has no explicit episode
+        // slot; the 14 is a short generic title artefact, not episode 14 of a
+        // 51-episode series. Only a single-episode movie may use such a number.
+        Store.Row r = row("master-14", "master 14", "finished", 51);
+        r.matchTitle = "Groove Adventure Rave";
+        Planner.rebuild();
+        assertEquals("", r.planStatus);
+        assertEquals(-1, r.planEps);
+    }
 }

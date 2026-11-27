@@ -309,6 +309,8 @@ public class Planner {
      * source file cannot plausibly be a numbered episode:
      * <ul>
      *   <li>it has no parsed number, or</li>
+     *   <li>it is not a single-episode entry and its filename carries no explicit
+     *       episode marker (a digit in the title is not episode progress), or</li>
      *   <li>the matched entry is a single-episode title (a movie/special has no
      *       episode numbering), or</li>
      *   <li>the file is feature-length (&ge; 40 min) — an episode number is then
@@ -325,6 +327,11 @@ public class Planner {
     private static int effectiveEpisode(Store.Row r, int malTotal) {
         if (r.ep <= 0) return 0;
         if (malTotal == 1) return 0;
+        // A number parsed out of a file with no explicit episode slot is a title
+        // artefact, not progress. Only single-episode/movie entries may use it,
+        // and only through movieFinished(). Without this, "master 14.mp4" was
+        // planned as Groove Adventure Rave episode 14.
+        if (malTotal != 1 && !LibraryScanner.hasEpisodeMarker(r.title)) return 0;
         if (isFeatureLength(r.duration)) return 0;
         if (malTotal > 0 && r.ep > malTotal) return 0;
         EpisodeParser.Parsed p = EpisodeParser.parse(r.title);

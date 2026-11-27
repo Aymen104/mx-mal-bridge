@@ -1039,6 +1039,25 @@ public class MxService extends AccessibilityService {
                             break;
                         }
                     }
+                    // A watched file with no explicit episode marker can carry a
+                    // number that is really part of its TITLE ("... 44: Cloudy
+                    // Beach"). The first search saw that number as an episode and
+                    // refused the movie; allow exactly that case to retry with
+                    // no episode hint.
+                    boolean watchedMovieNumberCaveat = false;
+                    for (Store.Row r : grp) {
+                        if (r.matchId >= 0) continue;
+                        if (LibraryScanner.hasEpisodeMarker(r.title)) continue;
+                        if (PlaybackTracker.isFinished(
+                                Watched.percent(r.parsedTitle, r.ep < 0 ? 0 : r.ep))) {
+                            watchedMovieNumberCaveat = true;
+                            break;
+                        }
+                    }
+                    if (tried && watchedMovieNumberCaveat) {
+                        for (Store.Row r : grp) r.matchTried = "";
+                        tried = false;
+                    }
                     if (tried) continue;
                     attempts++;
                     String parsed = grp.get(0).parsedTitle;
@@ -1046,6 +1065,10 @@ public class MxService extends AccessibilityService {
                     String query = Aliases.apply(parsed);
                     int groupEp = -1;
                     for (Store.Row r : grp) {
+                        // No explicit episode slot -> no episode hint; otherwise a
+                        // movie's title number would make every movie entry look
+                        // structurally impossible.
+                        if (!LibraryScanner.hasEpisodeMarker(r.title)) continue;
                         if (r.ep > groupEp) groupEp = r.ep;
                     }
                     try {
