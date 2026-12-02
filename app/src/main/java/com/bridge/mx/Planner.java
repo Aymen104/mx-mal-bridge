@@ -398,8 +398,14 @@ public class Planner {
      * control: the titles do not agree, so the parsed 14 is noise. A display
      * title that loses its episode marker while still naming the matched series
      * is the positive control and must not be dropped.
+     *
+     * <p><b>v1.5.38:</b> this is also the gate for a NEW MAL entry. A learned
+     * alias ("master" -> "Groove Adventure Rave") is a guess; when MAL has no
+     * entry at all the row's own filename must still name the matched series, or
+     * the bridge would register a show the user never had on the device. This is
+     * what "Groove Adventure Rave didnt exist on phone ever" surfaced (2026-12-02).
      */
-    private static boolean titleAgreesWithMatch(Store.Row r) {
+    static boolean titleAgreesWithMatch(Store.Row r) {
         if (r == null || r.parsedTitle == null || r.matchTitle == null) return false;
         if (r.parsedTitle.isEmpty() || r.matchTitle.isEmpty()) return false;
         return TitleTools.score(r.parsedTitle, r.matchTitle)

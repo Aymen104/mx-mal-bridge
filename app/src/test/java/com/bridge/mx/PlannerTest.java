@@ -593,4 +593,69 @@ public class PlannerTest {
         assertEquals("watching", r.planStatus);
         assertEquals(8, r.planEps);
     }
+
+    // ---------------------------------------------------------------
+    // v1.5.38: a NEW MAL entry must be named by the file's own title
+    // ---------------------------------------------------------------
+
+    /** Row factory for the real on-device filenames below. */
+    private static Store.Row real(String key, String title, String matchTitle) {
+        Store.Row r = row(key, title, "finished", 0);
+        r.matchTitle = matchTitle;
+        return r;
+    }
+
+    @Test
+    public void genericAliasMismatchNeverCreatesAMalEntry() {
+        // The 2026-12-02 user report - "Groove Adventure Rave didnt exist on
+        // phone ever". The learned alias "master" -> "Groove Adventure Rave" let
+        // a 14 out of a file that does not name the series, and v1.5.37 then
+        // registered watching|14 on a show the device never had.
+        Store.Row r = real("master-14", "master 14", "Groove Adventure Rave");
+        assertFalse("a generic stem does not name the series",
+                Planner.titleAgreesWithMatch(r));
+    }
+
+    @Test
+    public void realDownloadedFilesNameTheirSeries() {
+        // Positive controls: the filenames actually observed on the phone, each
+        // matched to its own MAL entry. All of them MUST pass, or the fix would
+        // block legitimate progress.
+        assertTrue(Planner.titleAgreesWithMatch(real("k",
+                "\u0627\u0644\u062d\u0644\u0642\u0629 8 Kyouran Reijou Nia Liston_ Byoujaku Reijou ni Tensei shita Kamigoroshi no Bujin no Karei Naru Musouroku",
+                "Kyouran Reijou Nia Liston: Byoujaku Reijou ni Tensei shita Kamigoroshi no Bujin no Karei Naru Musouroku")));
+        assertTrue(Planner.titleAgreesWithMatch(real("g",
+                "[Anime-Rift-A-Land] Gintama - EP098 \u0645\u062a\u0631\u062c\u0645 \u0639\u0631\u0628\u064a [1080p]",
+                "Gintama")));
+        assertTrue(Planner.titleAgreesWithMatch(real("a",
+                "Seitokai ni mo Ana wa Aru!S01E08.1080p.UNCENSORED.OVA",
+                "Seitokai ni mo Ana wa Aru!")));
+        assertTrue(Planner.titleAgreesWithMatch(real("ao",
+                "Ao Ashi Season 2 \u0627\u0644\u062d\u0644\u0642\u0629 8", "Ao Ashi Season 2")));
+        assertTrue(Planner.titleAgreesWithMatch(real("s",
+                "Shuiro no Kamen EP 07 FHD", "Shuiro no Kamen")));
+        assertTrue(Planner.titleAgreesWithMatch(real("d",
+                "[Ironclad] Dark Summoner to Dekiteiru - S01E08 [WEB.1080p.AV1]",
+                "Dark Summoner to Dekiteiru")));
+        assertTrue(Planner.titleAgreesWithMatch(real("t",
+                "[DKB] Tetsuryou! Meet with Tetsudou Musume - S01E08 [1080p][ABC123]",
+                "Tetsuryou! Meet with Tetsudou Musume")));
+        assertTrue(Planner.titleAgreesWithMatch(real("o",
+                "Otome Game Sekai wa Mob ni Kibishii Sekai desu 2 EP 01 FHD",
+                "Otome Game Sekai wa Mob ni Kibishii Sekai desu 2")));
+        assertTrue(Planner.titleAgreesWithMatch(real("b",
+                "Seishun Buta Yarou wa Santa Claus no Yume wo Minai Episode 13",
+                "Seishun Buta Yarou wa Santa Claus no Yume wo Minai")));
+    }
+
+    @Test
+    public void noMatchOrNoTitleIsNeverAnAdd() {
+        Store.Row blank = real("blank", "master 14", "");
+        assertFalse(Planner.titleAgreesWithMatch(blank));
+        Store.Row none = row("none", "Koori no Jouheki 2nd Season", "finished", 9);
+        none.matchTitle = "";
+        none.parsedTitle = "Koori no Jouheki 2nd Season";
+        assertFalse(Planner.titleAgreesWithMatch(none));
+        assertFalse(Planner.titleAgreesWithMatch(null));
+    }
 }

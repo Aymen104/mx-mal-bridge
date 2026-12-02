@@ -10,8 +10,8 @@ android {
         applicationId "com.bridge.mx"
         minSdk 24
         targetSdk 34
-        versionCode 42
-        versionName "1.5.37"
+        versionCode 43
+        versionName "1.5.38"
     }
 
     buildTypes {
@@ -37,3 +37,4 @@ dependencies {
     // need, including setPreferredBackend(CPU). Maintenance-mode API.
     implementation 'com.google.mediapipe:tasks-genai:0.10.21'
 }
+

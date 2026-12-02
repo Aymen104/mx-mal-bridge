@@ -1187,6 +1187,27 @@ public class MxService extends AccessibilityService {
                         held++;
                         continue;
                     }
+                    // A NEW entry on the user's list must be named by the row's own
+                    // file: a learned alias is a guess, and MAL holds no earlier
+                    // write that could justify the match. "master 14.mp4" ->
+                    // "Groove Adventure Rave" (alias "master") was registered as
+                    // watching|14 on a phone that never had the series
+                    // (user report, 2026-12-02) - so an update never learns this.
+                    if (mal == null && !Planner.titleAgreesWithMatch(r)) {
+                        Report.info("sync.apply", "not added (file does not name the series): "
+                                + r.title + " -> " + r.matchTitle);
+                        if (PushGate.falseClaimAbsent(r.applied, true)) {
+                            String recorded = r.applied;
+                            for (Store.Row o : Store.all()) {
+                                if (o.matchId == r.matchId) o.applied = "";
+                            }
+                            Store.save();
+                            Report.info("sync.apply", "false applied claim cleared (not on MAL): "
+                                    + r.title + " " + recorded);
+                        }
+                        held++;
+                        continue;
+                    }
                     try {
                         // If anime not on user's list, add it first; else update.
                         Log.i("MxService", "Applying: " + r.title + " mal=" + mal + " sig=" + sig);
