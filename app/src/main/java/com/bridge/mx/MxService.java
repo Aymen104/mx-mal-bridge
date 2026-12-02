@@ -1074,6 +1074,7 @@ public class MxService extends AccessibilityService {
                     if (!actionable(r) || !pushable(r) || MalRepair.pushBlocked(this, r)) continue;
                     String sig = r.planStatus + "|" + r.planEps;
                     String mal = cur.get(r.matchId);
+                    boolean absent = false;   // proven: MAL has no entry for this id
                     if (mal == null) {
                         // Not in the (complete) snapshot: confirm directly before
                         // any "add", so a read that missed the entry can never
@@ -1085,6 +1086,7 @@ public class MxService extends AccessibilityService {
                             continue;
                         }
                         if (!one.isEmpty()) mal = one; // it IS on the list
+                        else absent = true;            // direct read: no entry
                     }
                     // ROOT FIX (v1.5.36): stale evidence must never author a MAL
                     // write, and it must never keep pretending a write we never
@@ -1115,7 +1117,11 @@ public class MxService extends AccessibilityService {
                     // the check is group-scoped, not just this row.
                     boolean ownStaleLive = mal != null && !mal.equals(sig)
                             && groupAppliedEquals(mal, r.matchId);
-                    if (sig.equals(r.applied) && !ownStaleLive) continue; // in sync
+                    // "In sync" only when the entry really exists with our value.
+                    // An entry confirmed ABSENT from MAL can never be in sync: the
+                    // recorded `applied` is then a false claim (MAL 246, the
+                    // user's "it not included in mal", 2026-12-02).
+                    if (PushGate.inSync(r.applied, sig, ownStaleLive, absent)) continue;
 
                     if (mal != null && !ownStaleLive
                             && Planner.wouldDowngrade(mal, r.planStatus, r.planEps)) {
@@ -1161,7 +1167,23 @@ public class MxService extends AccessibilityService {
                     // (Reached only when mal is null or equals sig; the drift
                     // case mal != sig was already adopted and held above.)
                     if (EvidenceRecency.stale(r)) {
-                        r.applied = sig;
+                        // A stale row that is NOT on MAL must not be added, but it
+                        // must not keep claiming a write either: stamping
+                        // applied=sig here would assert an entry MAL does not have
+                        // and the equality skip would never look again. Clear the
+                        // false claim instead (log once, per group).
+                        if (PushGate.falseClaimAbsent(r.applied, absent)) {
+                            String recorded = r.applied;
+                            for (Store.Row o : Store.all()) {
+                                if (o.matchId == r.matchId) o.applied = "";
+                            }
+                            Store.save();
+                            Report.info("sync.apply",
+                                    "false applied claim cleared (not on MAL): "
+                                            + r.title + " " + recorded);
+                        } else if (!absent) {
+                            r.applied = sig;
+                        }
                         held++;
                         continue;
                     }

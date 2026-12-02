@@ -79,4 +79,34 @@ public class PushGateTest {
         // must be pushed as before.
         assertTrue(PushGate.needsPush(row("watching", 1, 42, "plan_to_watch|0")));
     }
+
+    // ------------------------------------------------------------------
+    // v1.5.37: `applied` may only mean "in sync" when the entry exists
+    // ------------------------------------------------------------------
+
+    @Test
+    public void appliedPlanOnTheListIsInSync() {
+        assertTrue(PushGate.inSync("watching|14", "watching|14", false, false));
+        assertFalse(PushGate.inSync("watching|8", "watching|9", false, false));
+    }
+
+    @Test
+    public void appliedPlanProvenAbsentFromMalIsNeverInSync() {
+        // The 2026-12-02 report ("it not included in mal"): MAL 246 carried
+        // applied=watching|14 while the list had no entry at all. The equality
+        // skip hid it on every tick.
+        assertFalse(PushGate.inSync("watching|14", "watching|14", false, true));
+        assertTrue(PushGate.falseClaimAbsent("watching|14", true));
+        // Nothing recorded, nothing false to clear.
+        assertFalse(PushGate.falseClaimAbsent("", true));
+        // An entry that IS on the list is never a false claim.
+        assertFalse(PushGate.falseClaimAbsent("watching|14", false));
+    }
+
+    @Test
+    public void ownStaleLiveWriteIsCorrectedEvenWhenAppliedMatches() {
+        // MAL still holds our own earlier write, so the recorded value cannot be
+        // treated as in sync even if the plan equals it on this row.
+        assertFalse(PushGate.inSync("watching|9", "watching|9", true, false));
+    }
 }
