@@ -77,6 +77,13 @@ import java.util.Map;
  */
 public class Planner {
 
+    /**
+     * Minimum normalized title agreement before an episode number from a
+     * filename with NO explicit episode marker may be trusted for a
+     * multi-episode MAL entry. Below this the number is noise, not progress.
+     */
+    private static final double MATCH_TITLE_AGREE_MIN = 0.70;
+
     public static void rebuild() {
         // Playback is the strongest single-episode evidence: pull it onto the
         // rows first, so an episode the sampler watched before the list reader
@@ -309,8 +316,9 @@ public class Planner {
      * source file cannot plausibly be a numbered episode:
      * <ul>
      *   <li>it has no parsed number, or</li>
-     *   <li>it is not a single-episode entry and its filename carries no explicit
-     *       episode marker (a digit in the title is not episode progress), or</li>
+     *   <li>it is not a single-episode entry, its filename carries no explicit
+     *       episode marker, and its parsed title does not agree with the matched
+     *       MAL entry (a leftover digit is title noise), or</li>
      *   <li>the matched entry is a single-episode title (a movie/special has no
      *       episode numbering), or</li>
      *   <li>the file is feature-length (&ge; 40 min) — an episode number is then
@@ -327,11 +335,13 @@ public class Planner {
     private static int effectiveEpisode(Store.Row r, int malTotal) {
         if (r.ep <= 0) return 0;
         if (malTotal == 1) return 0;
-        // A number parsed out of a file with no explicit episode slot is a title
-        // artefact, not progress. Only single-episode/movie entries may use it,
-        // and only through movieFinished(). Without this, "master 14.mp4" was
-        // planned as Groove Adventure Rave episode 14.
-        if (malTotal != 1 && !LibraryScanner.hasEpisodeMarker(r.title)) return 0;
+        // A number parsed out of a file with no explicit episode slot can be a
+        // title artefact, not progress. Only discard it when the on-device parsed
+        // title also does not agree with the matched MAL entry - that is the
+        // "master 14.mp4" -> "Groove Adventure Rave" failure. A no-marker title
+        // that genuinely belongs to the matched series is still valid progress.
+        if (malTotal != 1 && !LibraryScanner.hasEpisodeMarker(r.title)
+                && !titleAgreesWithMatch(r)) return 0;
         if (isFeatureLength(r.duration)) return 0;
         if (malTotal > 0 && r.ep > malTotal) return 0;
         EpisodeParser.Parsed p = EpisodeParser.parse(r.title);
@@ -378,6 +388,22 @@ public class Planner {
             if (PlaybackTracker.isFinished(pct)) return true;
         }
         return false;
+    }
+
+    /**
+     * Does the parsed on-device title agree with the matched MAL entry strongly
+     * enough that a number with no explicit episode slot can still be progress?
+     *
+     * <p>"master 14.mp4" matched to "Groove Adventure Rave" is the negative
+     * control: the titles do not agree, so the parsed 14 is noise. A display
+     * title that loses its episode marker while still naming the matched series
+     * is the positive control and must not be dropped.
+     */
+    private static boolean titleAgreesWithMatch(Store.Row r) {
+        if (r == null || r.parsedTitle == null || r.matchTitle == null) return false;
+        if (r.parsedTitle.isEmpty() || r.matchTitle.isEmpty()) return false;
+        return TitleTools.score(r.parsedTitle, r.matchTitle)
+                >= MATCH_TITLE_AGREE_MIN;
     }
 
     /**

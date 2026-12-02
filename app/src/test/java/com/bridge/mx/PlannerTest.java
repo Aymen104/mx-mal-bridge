@@ -582,4 +582,15 @@ public class PlannerTest {
         assertEquals("", r.planStatus);
         assertEquals(-1, r.planEps);
     }
+
+    @Test
+    public void noMarkerButMatchingSeriesStillCounts() {
+        // A display title can lose its explicit "EP" marker while still naming
+        // the matched series. That row must not be dropped by the no-marker rule.
+        Store.Row r = row("no-marker-match", "The Same Show 08", "finished", 12);
+        r.matchTitle = "The Same Show";
+        Planner.rebuild();
+        assertEquals("watching", r.planStatus);
+        assertEquals(8, r.planEps);
+    }
 }
