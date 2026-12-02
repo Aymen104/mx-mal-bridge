@@ -908,61 +908,7 @@ public class MxService extends AccessibilityService {
      *         false means the MAL channel was skipped or interrupted, so the
      *         caller should retry soon instead of waiting a full day.
      */
-    /**
-     * True when a row's only evidence is an ANCIENT MX "last played" date and
-     * we have no ledger observation of our own.
-     *
-     * <p>Pushing that evidence onto MAL months later produces exactly the
-     * "Otome Game Sekai got updated although I never touched the first episode"
-     * surprise: the play was real, but it is not news. A row the app watched
-     * itself (ledger percent, even a small one) is always fresh enough — that
-     * is our own observation of the progress bar.
-     */
-    private static boolean evidenceStale(Store.Row r) {
-        if (r == null) return false;
-        if (r.watchedPct > 0) return false;                 // we saw it play
-        long min = playedAtMinutes(r.playedAt);
-        if (min < 0) return false;                          // unparseable: don't guess
-        return min > 30L * 24 * 60;                         // older than 30 days
-    }
-
-    /** Minutes since MX's "last played" label, or -1 when it carries no date. */
-    private static long playedAtMinutes(String playedAt) {
-        if (playedAt == null || playedAt.isEmpty()) return -1;
-        String s = playedAt.trim();
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                "(?i)played\\s+(just now|(\\d+)\\s+minute|(\\d+)\\s+hour|(\\d+)\\s+day)"
-                        + "s?\\s+ago").matcher(s);
-        if (m.find()) {
-            if (m.group(1) != null && m.group(1).equalsIgnoreCase("just now")) return 0;
-            if (m.group(2) != null) return Long.parseLong(m.group(2));
-            if (m.group(3) != null) return Long.parseLong(m.group(3)) * 60L;
-            if (m.group(4) != null) return Long.parseLong(m.group(4)) * 1440L;
-        }
-        // "Played on Jul 9" / "Played on 9 Jul" -> distance from today.
-        m = java.util.regex.Pattern.compile(
-                "(?i)played\\s+on\\s+([a-z]{3})\\.?\\s+(\\d{1,2})").matcher(s);
-        if (m.find()) {
-            int mon = "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(
-                    m.group(1).toLowerCase()) / 3;
-            if (mon >= 0) {
-                try {
-                    java.util.Calendar c = java.util.Calendar.getInstance();
-                    c.set(java.util.Calendar.MONTH, mon);
-                    c.set(java.util.Calendar.DAY_OF_MONTH,
-                            Integer.parseInt(m.group(2)));
-                    c.set(java.util.Calendar.HOUR_OF_DAY, 12);
-                    long then = c.getTimeInMillis();
-                    long now = System.currentTimeMillis();
-                    if (then > now) then -= 365L * 24 * 60 * 60 * 1000; // last year
-                    return (now - then) / 60000L;
-                } catch (Throwable ignore) {
-                    return -1;
-                }
-            }
-        }
-        return -1;
-    }
+    // Evidence staleness is centralized in EvidenceRecency (pure, unit-tested).
 
     private boolean runPipeline() {
         boolean online = NetWatch.isOnline(this);
@@ -1140,6 +1086,28 @@ public class MxService extends AccessibilityService {
                         }
                         if (!one.isEmpty()) mal = one; // it IS on the list
                     }
+                    // ROOT FIX (v1.5.36): stale evidence must never author a MAL
+                    // write, and it must never keep pretending a write we never
+                    // made is in sync. When live MAL disagrees with the plan and
+                    // the row's only basis is ancient MX history, adopt the live
+                    // value as the group's baseline (MAL is source of truth) and
+                    // hold - no PUT. Without this, sig.equals(r.applied) skipped
+                    // the row forever and a false "applied=watching|1, MAL=0"
+                    // drift stayed invisible (MAL 54000, 2026-12-02).
+                    if (mal != null && !mal.equals(sig) && EvidenceRecency.stale(r)) {
+                        String recorded = r.applied;
+                        for (Store.Row o : Store.all()) {
+                            if (o.matchId == r.matchId) o.applied = mal;
+                        }
+                        // Log only the correction, not every later tick: the
+                        // group now already holds `mal`, so the drift is gone.
+                        if (!mal.equals(recorded)) {
+                            Report.info("sync.apply", "adopted live MAL (stale evidence): "
+                                    + r.title + " " + recorded + " -> " + mal);
+                        }
+                        held++;
+                        continue;
+                    }
                     // "mal" is exactly what WE last wrote, but the plan moved on
                     // (e.g. a presence-era "completed" that MX evidence now
                     // walks back): correcting it is safe AND required. The stale
@@ -1190,7 +1158,9 @@ public class MxService extends AccessibilityService {
                     // is exactly the "Otome Game Sekai got updated although I
                     // did not touch the first ep" surprise. The decision is
                     // remembered (applied = sig) so it is not retried per tick.
-                    if (evidenceStale(r)) {
+                    // (Reached only when mal is null or equals sig; the drift
+                    // case mal != sig was already adopted and held above.)
+                    if (EvidenceRecency.stale(r)) {
                         r.applied = sig;
                         held++;
                         continue;
